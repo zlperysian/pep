@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Peptide Manager</title>
+    <style>
+        :root {
+            --bg: #121012; 
+            --card: #1c181c; 
+            --input: #252025;
+            --text: #a096a0; 
+            --text-bright: #e0d8e0;
+            --accent: #936a7d; 
+            --blue: #6d7a96; 
+            --border: #2d262d;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', sans-serif;
+            margin: 0;
+            padding: 15px;
+            overflow-x: hidden;
+        }
+
+        .container { 
+            width: 100%; 
+            max-width: 1200px; 
+            margin: auto; 
+            z-index: 10; 
+            position: relative; 
+        }
+
+        .header { 
+            display: flex; 
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 25px; 
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 15px;
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .controls-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        h1 { font-size: 1.2rem; color: var(--accent); letter-spacing: 2px; margin: 0; text-transform: uppercase; }
+
+        #list {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        @media (min-width: 768px) {
+            #list {
+                grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            }
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+
+        input, select {
+            background: var(--input);
+            border: 1px solid var(--border);
+            color: var(--text-bright);
+            padding: 10px;
+            border-radius: 10px;
+            width: 100%;
+            box-sizing: border-box;
+            font-size: 0.9rem;
+        }
+
+        input { margin-bottom: 10px; }
+
+        .qty-row { 
+            background: #151215; 
+            padding: 12px; 
+            border-radius: 12px; 
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 8px 0;
+            border: 1px solid var(--border);
+        }
+
+        .qty-val { font-size: 1.6rem; color: var(--text-bright); font-weight: 200; }
+
+        .btn {
+            cursor: pointer;
+            background: var(--input);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            transition: 0.2s;
+        }
+
+        .quick-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 5px;
+            margin-bottom: 5px;
+        }
+
+        .btn-save {
+            background: var(--accent);
+            color: white;
+            border: none;
+            width: 100%;
+            padding: 12px;
+            border-radius: 12px;
+            margin-top: auto; 
+            opacity: 0.3;
+            letter-spacing: 1px;
+        }
+
+        .btn-save.dirty { opacity: 1; cursor: pointer; box-shadow: 0 0 15px rgba(147, 106, 125, 0.4); }
+
+        .confetti { position: fixed; z-index: 999; pointer-events: none; top: -10px; }
+        @keyframes confetti-fall {
+            0% { transform: translateY(0) rotateX(0deg) rotateY(0deg); opacity: 1; }
+            100% { transform: translateY(105vh) rotateX(720deg) rotateY(1440deg); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div class="header-top">
+            <h1>Inventory</h1>
+            <button class="btn" style="background:var(--accent); color:white; border:none; padding:8px 15px;" onclick="addItem()">+ NEW</button>
+        </div>
+        <div class="controls-row">
+            <input type="text" id="search" placeholder="Search inventory..." style="flex: 2; margin-bottom: 0;" oninput="render()">
+            <select id="sort" style="flex: 1;" onchange="render()">
+                <option value="name">Sort: Name</option>
+                <option value="amount-desc">Sort: Stock (High)</option>
+                <option value="amount-asc">Sort: Stock (Low)</option>
+                <option value="price-desc">Sort: Price (High)</option>
+                <option value="price-asc">Sort: Price (Low)</option>
+                <option value="spec">Sort: Spec</option>
+            </select>
+        </div>
+    </div>
+    <div id="list">Loading...</div>
+</div>
+
+<script>
+    const TOKEN = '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'; 
+    const REPO = 'zlperysian/peptide-stuff'; 
+    const FILE_PATH = 'inventory.json'; 
+
+    const URL = `https://api.github.com/repos/${REPO}/contents/${FILE_PATH}`;
+    let inventory = [];
+    let fileSha = "";
+
+    async function loadData() {
+        try {
+            const res = await fetch(URL, { 
+                headers: { 'Authorization': `Bearer ${TOKEN}`, 'Accept': 'application/vnd.github.v3+json' } 
+            });
+            if (!res.ok) throw new Error("Access Denied");
+            const json = await res.json();
+            fileSha = json.sha; 
+            inventory = JSON.parse(atob(json.content));
+            render();
+        } catch (e) { document.getElementById('list').innerHTML = `<p style="color:red">${e.message}</p>`; }
+    }
+
+    function render() {
+        const searchTerm = document.getElementById('search').value.toLowerCase();
+        const sortType = document.getElementById('sort').value;
+        
+        let displayList = [...inventory].filter(item => 
+            item.name.toLowerCase().includes(searchTerm) || 
+            item.specification.toLowerCase().includes(searchTerm)
+        );
+
+        displayList.sort((a, b) => {
+            const priceA = parseFloat(a.price.replace(/[^0-9.]/g, '')) || 0;
+            const priceB = parseFloat(b.price.replace(/[^0-9.]/g, '')) || 0;
+            
+            switch(sortType) {
+                case 'name': return a.name.localeCompare(b.name);
+                case 'amount-desc': return b.amount - a.amount;
+                case 'amount-asc': return a.amount - b.amount;
+                case 'price-desc': return priceB - priceA;
+                case 'price-asc': return priceA - priceB;
+                case 'spec': return a.specification.localeCompare(b.specification);
+                default: return 0;
+            }
+        });
+
+        const list = document.getElementById('list');
+        list.innerHTML = displayList.map((item) => {
+            const i = inventory.findIndex(orig => orig === item);
+            return `
+            <div class="card">
+                <input type="text" value="${item.name}" placeholder="Name" oninput="markDirty(${i}, 'name', this.value)">
+                <div style="display:flex; gap:8px;">
+                    <input type="text" value="${item.specification}" placeholder="Spec" oninput="markDirty(${i}, 'specification', this.value)">
+                    <input type="text" value="${item.price}" placeholder="Price" style="width:90px" oninput="markDirty(${i}, 'price', this.value)">
+                </div>
+                <div class="qty-row">
+                    <div><div style="font-size:0.6rem; color:var(--accent)">QTY</div><div class="qty-val">${item.amount}</div></div>
+                    <div style="display:flex; gap:4px;">
+                        <input type="number" id="custom-${i}" style="width:55px; margin:0; text-align:center;" placeholder="0">
+                        <button class="btn" style="background:var(--accent); color:white; border:none;" onclick="adjust(${i}, 'add')">+</button>
+                        <button class="btn" style="background:var(--blue); color:white; border:none;" onclick="adjust(${i}, 'sub')">−</button>
+                    </div>
+                </div>
+                <div class="quick-grid">
+                    <button class="btn" onclick="step(${i}, 1)">+1</button>
+                    <button class="btn" onclick="step(${i}, 2)">+2</button>
+                    <button class="btn" onclick="step(${i}, 5)">+5</button>
+                    <button class="btn" onclick="step(${i}, 10)">+10</button>
+                </div>
+                <div class="quick-grid" style="margin-bottom: 15px;">
+                    <button class="btn" onclick="step(${i}, -1)">-1</button>
+                    <button class="btn" onclick="step(${i}, -2)">-2</button>
+                    <button class="btn" onclick="step(${i}, -5)">-5</button>
+                    <button class="btn" onclick="step(${i}, -10)">-10</button>
+                </div>
+                <button class="btn btn-save" id="save-${i}" onclick="saveAll(${i})">SAVE CHANGES</button>
+                <div id="status-${i}" style="font-size:0.6rem; text-align:center; margin-top:5px; height:10px; color:var(--accent);"></div>
+                <div style="text-align:right;"><span style="color:#332a33; font-size:0.6rem; cursor:pointer;" onclick="deleteItem(${i})">Delete</span></div>
+            </div>`;
+        }).join('');
+    }
+
+    function markDirty(i, f, v) { 
+        if (f === 'price' && v.trim() !== '' && !v.startsWith('$')) {
+            v = '$' + v;
+        }
+        inventory[i][f] = f === 'amount' ? (parseInt(v) || 0) : v; 
+        document.getElementById(`save-${i}`).classList.add('dirty'); 
+    }
+
+    function step(i, v) { 
+        inventory[i].amount = Math.max(0, (parseInt(inventory[i].amount)||0)+v); 
+        render(); 
+        document.getElementById(`save-${i}`).classList.add('dirty'); 
+    }
+
+    function adjust(i, t) {
+        const v = parseInt(document.getElementById(`custom-${i}`).value)||0;
+        inventory[i].amount = t==='add' ? inventory[i].amount+v : Math.max(0, inventory[i].amount-v);
+        render(); 
+        document.getElementById(`save-${i}`).classList.add('dirty');
+    }
+
+    function addItem() { inventory.unshift({name:"", specification:"", amount:0, price:""}); render(); }
+    
+    async function deleteItem(i) { 
+        if(confirm("Remove?")) { 
+            inventory.splice(i,1); 
+            render(); 
+            await syncToGithub("Item Deleted", false);
+        } 
+    }
+
+    async function syncToGithub(msg, showConfetti) {
+        try {
+            const res = await fetch(URL, {
+                method: 'PUT',
+                headers: { 'Authorization': `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: msg, content: btoa(JSON.stringify(inventory, null, 2)), sha: fileSha })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                fileSha = data.content.sha; 
+                if (showConfetti) createRealConfetti();
+                return true;
+            }
+        } catch (e) { console.error(e); }
+        return false;
+    }
+
+    async function saveAll(index) {
+        const btn = document.getElementById(`save-${index}`);
+        const status = document.getElementById(`status-${index}`);
+        status.innerText = "Syncing...";
+        const success = await syncToGithub(`Update: ${inventory[index].name}`, true);
+        if (success) {
+            status.innerText = "Synced ✨";
+            btn.classList.remove('dirty');
+            setTimeout(()=>status.innerText="", 2500);
+        } else { status.innerText = "Error."; }
+    }
+
+    function createRealConfetti() {
+        const colors = ['#936a7d', '#6d7a96', '#7a6a7a', '#c0a0c0'];
+        for (let i=0; i<50; i++) {
+            const c = document.createElement('div');
+            c.className = 'confetti';
+            const w = Math.random()*8 + 4;
+            c.style.width = w + 'px';
+            c.style.height = (Math.random()*10 + 6) + 'px';
+            c.style.left = Math.random()*100+'vw';
+            c.style.backgroundColor = colors[Math.floor(Math.random()*colors.length)];
+            const duration = Math.random()*1.5 + 2;
+            c.style.animation = `confetti-fall ${duration}s linear forwards`;
+            document.body.appendChild(c);
+            setTimeout(()=>c.remove(), duration * 1000);
+        }
+    }
+    loadData();
+</script>
+</body>
+</html>
